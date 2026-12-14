@@ -1,0 +1,12 @@
+# DoorDrop
+
+> Online food delivery from neighborhood restaurants in Bangalore, with 30-minute delivery and live rider tracking.
+
+## Pages
+
+- [Home](/): Browse restaurants, cuisines, and trending dishes.
+- [Best food delivery in Bangalore](/blog/best-delivery-bangalore): Curated guide to the top restaurants for delivery in Bangalore.
+
+## Optional
+
+- [Ember & Co.](/restaurant/ember-co): Sample restaurant page showing menu, ratings, and delivery details.

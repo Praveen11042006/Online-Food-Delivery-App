@@ -1,0 +1,13 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /partner
+Disallow: /profile
+Disallow: /checkout
+Disallow: /tracking
+Disallow: /auth
+Disallow: /order-confirmation
+
+Sitemap: https://yum-delivery-vue.lovable.app/sitemap.xml
+Sitemap: https://yum-delivery-vue.lovable.app/sitemap-pages.xml
+Sitemap: https://yum-delivery-vue.lovable.app/sitemap-blog.xml
