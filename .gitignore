@@ -36,10 +36,18 @@ dist-ssr
 .env.*
 !.env.example
 
-# Local tool state and one-off artifacts (approved 2026-12-14)
+# Local tool state and one-off artifacts
 .lovable/
 supabase/.temp/
 /*.png
+# Screenshots approved for the public README live under docs/screenshots/.
+# The root-level rule above keeps all other local captures out of Git.
+!docs/screenshots/*.png
+!docs/screenshots/*.jpg
+
+# Internal interview preparation notes stay local (approved 2026-12-14).
+PLACEMENT_DEMO_SCRIPT.md
+FINAL_PLACEMENT_DEMO_CHECKLIST.md
 supabase/PHASE_1_2_EXECUTION.sql
 
 # Unapplied SQL stays in the working tree, out of the first public commit

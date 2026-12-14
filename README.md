@@ -1,285 +1,200 @@
 # DoorDrop
 
-A food-delivery web app for a placement demonstration. Customers browse kitchens, build a cart,
-apply a coupon, place a **cash-on-delivery** order, and follow its status. Restaurants manage their
-own order queue, and two role-gated consoles show the operations and rider views.
+A full-stack food-delivery web app built with **React 19, TypeScript, TanStack Start and Supabase
+(PostgreSQL)**. Customers browse kitchens, build a cart, apply a coupon and place a
+**cash-on-delivery** order. Restaurant owners work an order queue, and role-protected consoles cover
+platform administration and the rider view.
 
-Built with React 19 + TanStack Start and Supabase (Postgres, Auth, Row Level Security), and built
-for Cloudflare Workers (`wrangler.jsonc`). No production deployment is verified. TypeScript end to
-end, with 432 automated tests.
+The core of the project is server-side correctness: prices, duplicate-order protection and access
+control are enforced in PostgreSQL, not in the browser.
 
-**Status: placement demo ready, conditionally.** The customer path (sign-up to stored order,
-confirmation, tracking, history) and the restaurant-owner kitchen console are verified against the
-live database. The console was last opened read-only on 2026-12-13 with the real owner account. Online
-payments, refunds and the delivery-partner workflow are not operational. This is not a
-production-ready service.
+![DoorDrop home page](docs/screenshots/home-desktop.jpg)
 
----
+![Restaurant page with menu](docs/screenshots/restaurant-menu.jpg)
 
-## 1. What is real, and what is a demo layout
+## What DoorDrop does
 
-| Area | Status |
-| --- | --- |
-| Catalogue, search, cuisine filter, restaurant menu | real data (Supabase, bundled catalogue as fallback) |
-| Cart add / increment / decrement / remove | real (guest cart in the browser, signed-in cart on the server) |
-| Coupons, delivery fee, tax, totals | real, shared by cart, checkout and order snapshot |
-| Registration, login, session restore, logout | real (Supabase Auth) |
-| COD checkout and order placement | real (`place_order()` computes the total on the server) |
-| Order confirmation, order history, order tracking | real (status read from the database) |
-| Restaurant console: live queue, accept, prepare, ready, cancel | real (RLS + `transition_order_status()`) |
-| Admin console numbers and charts | **real** — reads `orders` and `restaurants` through RLS; not yet opened with an admin account. The cuisine pie stays labelled demo data |
-| Rider console numbers and charts | **sample data** — labelled on screen |
-| Card / UPI payment | **disabled** — the rows are visible but cannot be selected |
-| Live rider GPS map | **not built** — tracking shows the real order status only |
-| Refunds | **not operational** — design and migration only, not deployed |
+| User             | Can do                                                                                                                                                               |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Customer         | Browse 6 kitchens, search and filter by cuisine, open a menu, add to cart, apply a coupon, place a COD order, see the confirmation, track status, read order history |
+| Restaurant owner | See only their own kitchen's live queue, accept an order, start preparing, mark it ready, cancel it                                                                  |
+| Admin            | Read platform order and kitchen metrics, and page-view analytics                                                                                                     |
+| Rider            | View a delivery console that currently shows clearly labelled sample data                                                                                            |
 
-If a panel asks "is this live?", the honest answer is the table above.
+## Project status at a glance
 
----
+| Area                                                      | Status                                                                          |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| Catalogue, search, cuisine filter, menus                  | Implemented, reads Supabase with a bundled catalogue fallback                   |
+| Cart (guest and signed-in), coupons, delivery fee, 5% tax | Implemented, one shared pricing module                                          |
+| Auth: sign-up, sign-in, session restore, logout           | Implemented with Supabase Auth                                                  |
+| COD checkout and order placement                          | Implemented; the total is computed inside the database                          |
+| Confirmation, order history, order tracking               | Implemented, status read from the database                                      |
+| Restaurant console with status changes                    | Implemented; role, membership and RLS all check the caller                      |
+| Admin dashboard and page-view analytics                   | Implemented and unit tested; not yet opened with an admin account               |
+| Rider console                                             | **Demo layout** with sample data, labelled on screen                            |
+| Card / UPI payment                                        | **Disabled.** Rows are visible and cannot be selected. No provider is connected |
+| Refunds                                                   | **Not deployed.** Schema and RPCs exist as source only, no refund UI            |
+| Live rider GPS                                            | **Not built.** Tracking shows the real order status and history only            |
+| Email / SMS notifications                                 | **Not built**                                                                   |
 
-## 2. Technology stack
+This is a portfolio and placement project. It is **not production-ready** and no production
+deployment is claimed.
 
-| Layer | Choice |
-| --- | --- |
-| UI | React 19, Tailwind CSS v4, Radix UI primitives, framer-motion |
-| Routing / SSR | TanStack Start + TanStack Router (file-based routes in `src/routes`) |
-| Data fetching | TanStack Query, Supabase JS client |
-| State | zustand (auth, cart, wishlist, UI theme) |
-| Validation | zod, plus hand-written pure validators in `src/lib` |
-| Database | PostgreSQL via Supabase: tables, enums, CHECKs, triggers, RLS, `SECURITY DEFINER` RPCs |
-| Auth | Supabase Auth (email + password), JWT `app_metadata.role` |
-| Charts / maps | Recharts, Leaflet + react-leaflet |
-| Build / deploy | Vite 7, nitro, Cloudflare Workers (`wrangler.jsonc`) |
-| Tests | `bun test` (pure logic, no network) |
+## Technology stack
 
----
+| Layer                 | Choice                                                                                           |
+| --------------------- | ------------------------------------------------------------------------------------------------ |
+| UI                    | React 19, Tailwind CSS v4, Radix UI, framer-motion, lucide-react                                 |
+| Routing / SSR         | TanStack Start and TanStack Router (file-based routes under `src/routes`)                        |
+| Data                  | TanStack Query, `@supabase/supabase-js`                                                          |
+| Client state          | zustand stores for auth, cart, wishlist and theme                                                |
+| Validation            | zod plus pure validators in `src/lib`                                                            |
+| Database              | PostgreSQL on Supabase: tables, enums, CHECK constraints, triggers, RLS, `SECURITY DEFINER` RPCs |
+| Auth                  | Supabase Auth (email + password), role claim in the signed JWT                                   |
+| Charts / maps         | Recharts, Leaflet + react-leaflet                                                                |
+| Build / deploy target | Vite 7, nitro, Cloudflare Workers (`wrangler.jsonc`)                                             |
+| Tooling               | Bun, TypeScript strict, ESLint, Prettier                                                         |
 
-## 3. Architecture
+## Architecture
 
 ```
 Browser
   ├─ TanStack Router routes (src/routes)
-  ├─ components (Navbar, CartDrawer, RestaurantCard, sections…)
+  ├─ components (Navbar, CartDrawer, RestaurantCard, sections, UI primitives)
   ├─ zustand stores (auth, cart, wishlist, ui)
-  └─ pure libs (pricing, orders, cart-*, order-status, payment-core…)
-        │
-        ├── Supabase JS client (publishable key, RLS applies)
-        │      ├─ reads:  restaurants, menu_items, carts, orders, order_items, order_status_history
-        │      └─ RPCs:   place_order, cart_change_item, cart_clear, transition_order_status, …
-        │
-Server (Cloudflare Worker, TanStack Start server functions)
-  ├─ src/lib/authz.server.ts   verifies the caller's JWT and role
-  └─ src/lib/payment-api.server.ts  (online payments disabled)
-        │
-        └── Supabase (a service-role client module exists for server-only use;
-                         the COD demo needs no service-role key)
+  └─ pure logic in src/lib (pricing, orders, cart, order-status, roles)
+
+        │  Supabase JS client, publishable key, RLS applies
+        ├─ reads: restaurants, menu_items, carts, orders, order_items, order_status_history
+        └─ RPCs:  place_order, cart_change_item, cart_clear,
+                  transition_order_status, delivery RPCs
+
+Server (TanStack Start server functions on Cloudflare Workers)
+  ├─ src/lib/authz.server.ts        verifies the caller's JWT and role
+  └─ src/lib/payment-api.server.ts  online payments disabled
 ```
 
 Rules the code keeps:
 
 - the browser never sends an amount, a customer id or a payment status;
 - `orders.payment_status` changes only through a server-verified path;
-- a client-side route guard hides pages, but the database and server functions are the real
-  boundary.
+- a route guard hides a page, but the database is the real security boundary.
 
----
+## What I implemented
 
-## 4. Database
+The repository is built on a TanStack Start + Tailwind starter. The parts below are the
+application work.
 
-**No migration SQL file is included in this initial GitHub snapshot.** Every migration file is
-intentionally left out of the published repository and stays on the developer's local machine in
-`supabase/migrations/`. Only `supabase/config.toml` is published. The table below records the
-migration history in words, so the schema work can be followed without publishing the SQL.
+| Area                             | Location                                                                                                                                                 |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| All page routes and layouts      | `src/routes/` (home, restaurant, auth, checkout, confirmation, tracking, profile, admin, partner, visitor analytics, blog, sitemaps)                     |
+| Application components           | `src/components/` (21 files: Navbar, CartDrawer, RestaurantCard, DeliveryMap, SearchPalette, RequireAuth, home sections)                                 |
+| Pricing, order and cart logic    | `src/lib/pricing.ts`, `src/lib/orders.ts`, `src/lib/order-status.ts`, `src/lib/cart-*.ts`, `src/lib/checkout.ts`                                         |
+| Auth and role model              | `src/stores/auth-store.ts`, `src/lib/use-auth-bootstrap.ts`, `src/integrations/supabase/auth-attacher.ts`, `src/lib/roles.ts`, `src/lib/authz.server.ts` |
+| Supabase integration             | `src/integrations/supabase/` (browser and server clients, session verification)                                                                          |
+| Database security and RPC design | `supabase/migrations/` (kept private, described in [docs/DATABASE.md](docs/DATABASE.md))                                                                 |
+| Payment and refund core logic    | `src/lib/payment-core.ts`, `src/lib/online-payment-core.ts`, `src/lib/payment-refund-core.ts`                                                            |
+| Tests                            | `tests/` (17 files, 432 tests)                                                                                                                           |
+| CI workflow                      | `.github/workflows/ci.yml`                                                                                                                               |
 
-| Migration (local only, not published) | State | What it adds |
-| --- | --- | --- |
-| `20260912091723_…` | applied | `page_views` (visitor counter) |
-| `20261203000000_page_views_hardening.sql` | applied | RLS hardening for `page_views` |
-| `20261204120000_page_views_admin_read.sql` | applied | admin read policy for `page_views` |
-| `20261206090000_user_roles_and_restaurant_members.sql` | applied | `user_roles`, `restaurant_members`, role enums, helper functions |
-| `20261206100000_restaurant_catalogue.sql` | applied | `restaurants`, `menu_items`, `food_categories`, `restaurant_cuisines` + seed |
-| `20261206110000_cart_and_orders.sql` | applied | `orders`, `order_items`, `order_status_history`, `carts`, `cart_items`, `place_order()`, status guard |
-| `20261213090000_correct_saffron_house_offer_label.sql` | applied 2026-12-13 | forward-only fix of one `restaurants.offer_label` value (Saffron House) |
-| `20261210000000_payments.sql` | **source only**, not applied | payment attempts, webhook events, payment RPCs (card/UPI stays off) |
-| `20261211000000_payment_refunds.sql` | **source only**, not applied | refund operation/request/event tables and refund RPCs |
-| `20261214120000_delivery_partner_workflow.sql` | **draft**, not applied, SQL never validated | delivery partner profiles, assignments, rider RPCs, cancellation trigger |
+Not authored by me: the UI primitives in `src/components/ui/` (46 generated shadcn/Radix
+components), `src/routeTree.gen.ts` (generated by the router plugin),
+`src/integrations/supabase/types.ts` (generated from the database schema), and the starter build
+configuration.
 
-**Status summary:** seven migrations are applied to the demo Supabase project. Three are not applied:
-payments and refunds exist as source only, and the delivery partner workflow is a draft whose SQL has
-never been validated on any database.
+## Testing and verification
 
-**Deployment notes:** the role, catalogue and order migrations were applied in order (M01
-`20261206090000`, M02 `20261206100000`, M03 `20261206110000`).
-`20261213090000_correct_saffron_house_offer_label.sql` was applied once on 2026-12-13 through the
-Dashboard SQL Editor and then verified with a read-only query. The three `page_views` migrations were
-not re-checked in Phases 7 and 8; later read-only checks were recorded separately.
+| Check               | Result                                                                                                                                                             |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `bun test`          | 432 pass, 0 fail, 1,940 assertions, 17 files                                                                                                                       |
+| `bun run typecheck` | passes (`tsc --noEmit`, strict mode)                                                                                                                               |
+| `bun run build`     | production build completes                                                                                                                                         |
+| `bun run lint`      | reports pre-existing Prettier formatting errors across older source files (301 errors, mostly formatting). Formatting is not enforced by CI; the app is unaffected |
 
-Design points worth mentioning:
+The tests are pure logic tests: pricing and coupon rules, cart reducers, order and status rules,
+role and authz rules, payment and refund state machines, partner console logic. They need no
+network and no database.
 
-- money is stored in **paise/rupees as integers**, never floats;
-- every order stores immutable snapshots of item name, price and address;
-- status changes are constrained by a trigger (`orders_guard_transition`), so no client can jump
-  from `PLACED` to `DELIVERED`;
-- a cancellation in the same transaction moves a captured payment attempt to `REFUND_PENDING`;
-- privileged writes are `SECURITY DEFINER` functions with `search_path = ''`;
-- `service_role` has no direct write grant on refund tables; all writes go through RPCs.
+What is tested by hand or not tested: the browser flows were checked visually during development,
+but there is no end-to-end test suite and no test user is included in the repository. The SQL rules
+were validated separately in a disposable PostgreSQL instance; that SQL is not published here.
 
----
+## Run it locally
 
-## 5. Authentication and authorization
-
-- **Sign-up / sign-in**: email + password through Supabase Auth. The full name goes into user
-  metadata, never a role.
-- **Session persistence**: one listener (`useAuthBootstrap`) restores the session on refresh, then
-  attaches the access token to database calls (`auth-attacher`). Logout clears the session, the
-  query cache and the in-memory cart.
-- **Roles**: read only from the signed JWT claim `app_metadata.role`
-  (`CUSTOMER`, `RESTAURANT_OWNER`, `RESTAURANT_STAFF`, `DELIVERY_PARTNER`, `ADMIN`). A user cannot
-  edit `app_metadata` from the browser.
-- **Route guards**: `<RequireAuth>` shows a loading panel while the session resolves, redirects
-  anonymous visitors to `/auth?redirect=…` (validated to a same-site path), and shows
-  "Access restricted" for a signed-in account without the role.
-- **Server side**: `authorizeRequest()` verifies the token on every server function that returns
-  private data.
-- **Database side**: RLS on `orders`, `order_items`, `carts`, `user_roles`, `restaurant_members`;
-  clients have no write grant on payment tables at all.
-
----
-
-## 6. Cart and order lifecycle
-
-```
-guest:      add → stored in the browser (zustand persist, one restaurant at a time)
-signed in:  add → cart_change_item() → re-read the server cart → apply
-            (nothing is shown as saved until the server confirms)
-
-checkout:   validate session + cart + address
-            compute preview totals (pricing.ts)
-            place_order(idempotency_key, payment_method, coupon, expected_total, address…)
-              → server recomputes the total, rejects a price change (PRICE_CHANGED)
-              → writes order + items + history, deletes the cart, in one transaction
-            navigate to /order-confirmation?id=…
-
-after:      order history reads the customer's own rows (RLS + customer_id filter)
-            tracking shows the status the kitchen actually set, plus its history
-```
-
-One cart belongs to one restaurant; adding a dish from another kitchen asks before switching.
-The client never clears the cart by hand — `place_order()` does it inside its transaction, and the
-UI re-reads the empty cart.
-
----
-
-## 7. COD checkout
-
-1. Cash on delivery is the default and the only selectable method while
-   `VITE_ONLINE_PAYMENTS_ENABLED` is off.
-2. The address form sends label, line, city, pincode and map coordinates; bounds are checked twice
-   (client, then the table CHECKs).
-3. The server computes subtotal, item discount, delivery fee, delivery discount, 5% tax and total.
-   The browser's `expected_total` is only a mismatch alarm.
-4. A retry reuses the same idempotency key, so a double click cannot create two orders.
-5. Card and UPI rows are disabled and say "Not available yet — pay on delivery". No Razorpay call
-   is made in this demo.
-
----
-
-## 8. Run it locally
-
-Requirements: Node 20+ or Bun, and a Supabase project (or the bundled catalogue, which renders
-without one).
+Requirements: Bun (or Node 20+ with npm) and, for the database features, a Supabase project.
 
 ```bash
 bun install
 bun run dev        # http://127.0.0.1:5173
 ```
 
-Environment variable **names** only (values stay in `.env`, which is Git-ignored):
+The catalogue renders from a bundled fallback without a database, so the UI can be explored with
+no configuration. Sign-in, cart persistence and order placement need a Supabase project with the
+schema described in [docs/DATABASE.md](docs/DATABASE.md).
 
-| Name | Used by | Needed for |
-| --- | --- | --- |
-| `VITE_SUPABASE_URL` | browser client | database + auth |
-| `VITE_SUPABASE_PUBLISHABLE_KEY` | browser client | database + auth |
-| `VITE_ONLINE_PAYMENTS_ENABLED` | browser | keep `false` — card/UPI off |
-| `SUPABASE_URL` | server functions | session verification |
-| `SUPABASE_PUBLISHABLE_KEY` | server functions | session verification |
+Environment variables (names only; values belong in a local `.env`, which is Git-ignored):
 
-Server-only names that are **not** required for the COD demo: `SUPABASE_SERVICE_ROLE_KEY`,
+| Name                            | Used by          | Needed for                      |
+| ------------------------------- | ---------------- | ------------------------------- |
+| `VITE_SUPABASE_URL`             | browser client   | database and auth               |
+| `VITE_SUPABASE_PUBLISHABLE_KEY` | browser client   | database and auth               |
+| `VITE_ONLINE_PAYMENTS_ENABLED`  | browser          | keep `false`; card/UPI stay off |
+| `SUPABASE_URL`                  | server functions | session verification            |
+| `SUPABASE_PUBLISHABLE_KEY`      | server functions | session verification            |
+
+Server-only names that are **not** required for the COD flow: `SUPABASE_SERVICE_ROLE_KEY`,
 `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`.
 
-Checks:
+Other commands:
 
 ```bash
 bun run typecheck
 bun test
 bun run build
-npx eslint <files you changed>
-npx prettier --check <files you changed>
+bun run lint
 ```
 
----
+## Database design
 
-## 9. What the demo needs
+Full detail is in [docs/DATABASE.md](docs/DATABASE.md). In short:
 
-- one customer account (sign-up through the app is enough) — **the project already has one verified
-  account**. Two COD orders exist: `DD-100004` (₹447) and `DD-100005`. Both are `READY_FOR_PICKUP`.
-  Do not change them; use them for the confirmation, tracking and history pages. A new order for a
-  demo needs separate approval;
-- one restaurant account with a membership row — **the project already has one**: `[demo owner account]`
-  is `RESTAURANT_OWNER` for Saffron House. Its console was opened read-only on 2026-12-13;
-- an admin account, if you want to show `/admin` and `/visitors`.
+- **19 tables** across catalogue, cart, orders, payments, refunds and delivery.
+- Money is stored as **integer paise/rupees**, never floating point.
+- Every order stores immutable snapshots of item name, price and delivery address.
+- Status changes pass through a trigger (`orders_guard_transition`), so a client cannot jump from
+  `PLACED` to `DELIVERED`.
+- Not one but three layers protect privileged data: route guard, server-side JWT check, then RLS
+  and `SECURITY DEFINER` RPCs.
+- `place_order()` recomputes the total and rejects a mismatch (`PRICE_CHANGED`); an idempotency key
+  plus a unique constraint stops duplicate orders.
 
-Roles are set on the server (Supabase `app_metadata`), not from the UI. Without them the guards
-show "Access restricted", which is itself a good thing to demonstrate.
+The migration SQL is intentionally **not** in this repository. Only `supabase/config.toml` is
+published, so the database cannot be recreated from this repository alone.
 
-A role change needs **two** writes, because the browser guard and the database read different
-sources: `app_metadata.role` for the page guard, and a `public.user_roles` row for RLS, `is_admin()`
-and `place_order()`. A missing `user_roles` row counts as `CUSTOMER`. A kitchen account also needs a
-`restaurant_members` row for its restaurant.
+## Known limitations
 
----
+1. Card and UPI are not operational. No payment provider is connected and no money moves.
+2. Refunds are designed and written but not deployed; no customer screen shows refund state.
+3. The rider console shows sample data; real assignment and live GPS are not built.
+4. The admin dashboard reads live rows but has not been opened with an admin account.
+5. The delivery-partner migration is a draft and has never run on a database.
+6. No email or SMS notifications.
+7. One city (Bangalore) with a small demo catalogue of six kitchens.
+8. No scheduler for reconciliation or cleanup jobs.
+9. A guest cart lives in one browser; it moves to the server cart after sign-in.
+10. No end-to-end tests.
+11. Schema SQL is not published, so the database cannot be reproduced from this repository.
 
-## 10. Phase 8 update — 2026-12-13
+## Next steps
 
-This is the state recorded on 2026-12-13. Later phases changed the admin dashboard and added
-delivery-partner source; see the phase reports for the current state.
-
-| Item | State |
-| --- | --- |
-| Saffron House offer label | **deployed and verified** — one row changed from "20% OFF first order" to "20% OFF your order" by `20261213090000`; the other five restaurant rows are unchanged; the homepage shows the new text |
-| Kitchen console, owner view | **verified read-only** — `[demo owner account]` (`RESTAURANT_OWNER`), Saffron House membership, queue with DD-100004 and DD-100005 |
-| Accept / Start preparing / Mark ready | **not tested in this run** — both orders are already `READY_FOR_PICKUP`, so those buttons are not shown. An earlier run moved DD-100005 through all three steps |
-| Card and UPI rows | **not verified in a browser** — the cart was empty and adding a line was out of scope. Source and four unit tests cover the rule |
-| Checks | `bun run typecheck` exit 0; `bun test` 320 pass, 0 fail, 1,527 expects, 15 files; `bun run build` exit 0 |
-
-What the console showed on 2026-12-13: DD-100004 (₹447, 1 × Hyderabadi Dum Biryani, 11 Dec 12:10 pm)
-and DD-100005 (₹447, 1 × Hyderabadi Dum Biryani, 12 Dec 11:08 pm). Both read `READY_FOR_PICKUP`,
-`Cash on delivery · payment pending`, with a four-step status history. Only Saffron House orders were
-listed. No action button was pressed.
-
-## 11. Known limitations
-
-1. **Card and UPI are not operational.** The payment schema and RPCs exist; the provider flow is
-   switched off. No Razorpay account is used and no money moves.
-2. **Refunds are not deployed.** The migration is written and audited but not applied, and no
-   customer screen shows refund state yet.
-3. **No live rider GPS.** Tracking shows the kitchen's real status and history; the map is used for
-   address picking only.
-4. **The rider console uses sample numbers**, clearly labelled; it is a UI demonstration, not a
-   report. The admin dashboard now reads live orders and kitchens, but it has not been opened with
-   an admin account, and its cuisine pie is demo data. The delivery-partner workflow is not a
-   complete live workflow.
-5. **No email or SMS notifications.** Order updates are visible in the app only.
-6. **Single-city demo catalogue** (Bangalore) with a small set of kitchens.
-7. **No scheduler** for reconciliation or cleanup jobs.
-8. **A guest cart lives in one browser only**; it moves to the server cart after sign-in.
-
-## 12. Future enhancements
-
-- Turn on Razorpay in test mode, then production, with server-side signature checks.
-- Apply the refund migration and wire the refund webhook and reconciliation job.
+- Enable a payment provider in test mode with server-side signature checks.
+- Deploy the refund flow and add a customer refund view.
 - Real rider assignment, live location and ETA.
-- Search and filters on the server (pagination) for a larger catalogue.
-- Admin reporting aggregated in SQL instead of in the browser (the dashboard caps at 500 rows).
-- Email/SMS order updates and receipts.
-- Rate limiting and observability on the public endpoints.
+- Server-side pagination and search for a larger catalogue.
+- Aggregate admin reporting in SQL instead of the browser.
+- Email or SMS order updates, rate limiting and observability on public endpoints.
+
+## Author
+
+**Praveen S** — full-stack development, database design and testing.
